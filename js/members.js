@@ -195,7 +195,7 @@ const Members = {
     const data = {
       fullName: document.getElementById('mf-fullName').value.trim(),
       phone: document.getElementById('mf-phone').value.trim(),
-      email: document.getElementById('mf-email').value.trim(),
+      email: document.getElementById('mf-email').value.trim().toLowerCase(),
       dob: document.getElementById('mf-dob').value,
       address: document.getElementById('mf-address').value.trim(),
       gender: document.getElementById('mf-gender').value,
@@ -266,21 +266,13 @@ const Members = {
     const host = document.getElementById('mp-card-host');
     host.innerHTML = `
       <div class="member-card">
-        <img class="mc-badge" src="assets/logo-badge.png" alt="">
-        <div class="mc-brand">DE RHYMES</div>
+        <img class="mc-art" src="assets/card-template.png" alt="">
+        <span class="mc-class">${Utils.escapeHtml((member.className || 'STANDARD').toUpperCase())}</span>
+        <div class="mc-codes"><svg id="mp-barcode" aria-label="Membership barcode"></svg></div>
         <div class="mc-name">${Utils.escapeHtml(member.fullName)}</div>
-        <div class="mc-id">${member.memberId}</div>
-        <div class="mc-row">
-          <div><span class="mc-class">${Utils.escapeHtml((member.className || 'STANDARD').toUpperCase())}</span></div>
-          <div class="mc-points"><div class="n">${Utils.formatPoints(member.points)}</div><div class="l">POINTS</div></div>
-        </div>
-        <div class="mc-codes">
-          <canvas id="mp-qr"></canvas>
-          <svg id="mp-barcode"></svg>
-        </div>
+        <div class="mc-id">${Utils.escapeHtml(member.memberId)}</div>
       </div>
-      <button class="btn btn-block" style="margin-top:12px;" id="mp-print-btn">Print / view full card</button>`;
-    Codes.renderQR(document.getElementById('mp-qr'), member.qrValue || member.memberId);
+      <button type="button" class="btn btn-block" style="margin-top:12px;" id="mp-print-btn">View full card</button>`;
     Codes.renderBarcode(document.getElementById('mp-barcode'), member.barcodeValue || member.memberId);
     document.getElementById('mp-print-btn').onclick = () => this.openPrintCard();
   },
@@ -289,18 +281,13 @@ const Members = {
     const member = this.currentMember;
     document.getElementById('print-area').innerHTML = `
       <div class="member-card" style="width:100%;">
-        <img class="mc-badge" src="assets/logo-badge.png" alt="">
-        <div class="mc-brand">DE RHYMES</div>
+        <img class="mc-art" src="assets/card-template.png" alt="">
+        <span class="mc-class">${Utils.escapeHtml((member.className || 'STANDARD').toUpperCase())}</span>
+        <div class="mc-codes"><svg id="pc-barcode" aria-label="Membership barcode"></svg></div>
         <div class="mc-name">${Utils.escapeHtml(member.fullName)}</div>
-        <div class="mc-id">${member.memberId}</div>
-        <div class="mc-row">
-          <div><span class="mc-class">${Utils.escapeHtml((member.className || 'STANDARD').toUpperCase())}</span></div>
-          <div class="mc-points"><div class="n">${Utils.formatPoints(member.points)}</div><div class="l">POINTS</div></div>
-        </div>
-        <div class="mc-codes"><canvas id="pc-qr"></canvas><svg id="pc-barcode"></svg></div>
+        <div class="mc-id">${Utils.escapeHtml(member.memberId)}</div>
         ${this.cardFooter()}
       </div>`;
-    Codes.renderQR(document.getElementById('pc-qr'), member.qrValue || member.memberId);
     Codes.renderBarcode(document.getElementById('pc-barcode'), member.barcodeValue || member.memberId);
     document.getElementById('modal-print-card').classList.add('open');
   },

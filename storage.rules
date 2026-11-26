@@ -1,0 +1,61 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isStaff() {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/staff/$(request.auth.uid));
+    }
+
+    function canReadPublishedAnnouncement(announcementId) {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && firestore.exists(/databases/(default)/documents/announcements/$(announcementId))
+        && firestore.get(/databases/(default)/documents/announcements/$(announcementId)).data.published == true;
+    }
+
+    function isImage(contentType) {
+      return contentType in ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+    }
+
+    function isVideo(contentType) {
+      return contentType in ['video/mp4', 'video/webm'];
+    }
+
+    function isDocument(contentType) {
+      return contentType in [
+        'application/pdf',
+        'application/msword',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/vnd.ms-excel',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/vnd.ms-powerpoint',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'text/plain',
+        'text/csv'
+      ];
+    }
+
+    function validAnnouncementUpload(announcementId, fileId) {
+      let type = request.resource.contentType;
+      let size = request.resource.size;
+      return isStaff()
+        && request.resource.metadata.announcementId == announcementId
+        && request.resource.metadata.attachmentId == fileId
+        && ((isImage(type) && size > 0 && size <= 10 * 1024 * 1024)
+          || (isVideo(type) && size > 0 && size <= 50 * 1024 * 1024)
+          || (isDocument(type) && size > 0 && size <= 20 * 1024 * 1024));
+    }
+
+    match /announcements/{announcementId}/{fileId} {
+      allow get: if isStaff() || canReadPublishedAnnouncement(announcementId);
+      allow list: if false;
+      allow create, update: if validAnnouncementUpload(announcementId, fileId);
+      allow delete: if isStaff();
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

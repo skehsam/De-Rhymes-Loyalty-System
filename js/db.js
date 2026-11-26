@@ -10,10 +10,25 @@ const Col = {
   transactions: () => db.collection('transactions'),
   classHistory: () => db.collection('classHistory'),
   notifications: () => db.collection('notifications'),
+  announcements: () => db.collection('announcements'),
+  memberPhotos: () => db.collection('memberPhotos'),
   auditLog: () => db.collection('auditLog'),
   counters: () => db.collection('counters'),
   settingsDoc: () => db.collection('settings').doc('loyalty'),
   templatesDoc: () => db.collection('settings').doc('templates'),
+};
+
+const ANNOUNCEMENT_UPLOAD_LIMITS = { image: 10 * 1024 * 1024, video: 50 * 1024 * 1024, file: 20 * 1024 * 1024 };
+const ANNOUNCEMENT_FILE_KINDS = {
+  'image/jpeg': 'image', 'image/png': 'image', 'image/gif': 'image', 'image/webp': 'image',
+  'video/mp4': 'video', 'video/webm': 'video',
+  'application/pdf': 'file', 'application/msword': 'file',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'file',
+  'application/vnd.ms-excel': 'file',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'file',
+  'application/vnd.ms-powerpoint': 'file',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'file',
+  'text/plain': 'file', 'text/csv': 'file',
 };
 
 const DEFAULT_SETTINGS = {
@@ -57,6 +72,7 @@ const TEMPLATE_META = {
 const ADJUSTMENT_TYPES = { 'Add Points': 1, 'Bonus Points': 1, 'Remove Points': -1, 'Reverse Points': -1 };
 
 const DB = {
+  profilePhotoDataUrlMaxLength: 180000,
 
   // ---------- Settings ----------
   async getSettings() {
@@ -236,6 +252,215 @@ const DB = {
   async getMember(memberId) {
     const snap = await Col.members().doc(memberId).get();
     return snap.exists ? snap.data() : null;
+  },
+
+  async getCustomerMember(uid) {
+    const snap = await Col.members().where('customerUid', '==', uid).limit(1).get();
+    return snap.empty ? null : snap.docs[0].data();
+  },
+
+  async updateCustomerProfile(memberId, user, patch) {
+    const allowedFields = ['fullName', 'phone', 'dob', 'address', 'gender'];
+    if (!user || !user.uid || !patch || Object.keys(patch).some(key => !allowedFields.includes(key))) {
+      throw new Error('Invalid profile update.');
+    }
+    const member = await this.getMember(memberId);
+    if (!member || member.customerUid !== user.uid) {
+      throw new Error('You can only update your own profile.');
+    }
+    await Col.members().doc(memberId).update(patch);
+  },
+
+  async getCustomerProfilePhoto(memberId, user) {
+    if (!user || !user.uid || typeof memberId !== 'string' || !memberId) {
+      throw new Error('A signed-in member is required to load this profile picture.');
+    }
+    const member = await this.getMember(memberId);
+    if (!member || member.customerUid !== user.uid) {
+      throw new Error('You can only view your own profile picture.');
+    }
+    const snapshot = await Col.memberPhotos().doc(memberId).get();
+    if (!snapshot.exists) return null;
+    const imageData = snapshot.data().imageData;
+    if (typeof imageData !== 'string') {
+      throw new Error('The saved profile picture is invalid.');
+    }
+    return imageData;
+  },
+
+  async uploadCustomerProfilePhoto(memberId, user, imageData) {
+    const isValidImageData = typeof imageData === 'string'
+      && imageData.length <= this.profilePhotoDataUrlMaxLength
+      && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(imageData);
+    if (!user || !user.uid || typeof memberId !== 'string' || !memberId || !isValidImageData) {
+      throw new Error('The resized profile picture is invalid or too large. Please choose another picture.');
+    }
+    const member = await this.getMember(memberId);
+    if (!member || member.customerUid !== user.uid) {
+      throw new Error('You can only update your own profile picture.');
+    }
+    await Col.memberPhotos().doc(memberId).set({
+      imageData,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    });
+  },
+
+  async getCustomerPointValue() {
+    const snap = await Col.settingsDoc().get();
+    if (!snap.exists) return 1;
+    const value = Number(snap.data().pointValue);
+    return Number.isFinite(value) && value >= 0 ? value : 1;
+  },
+
+  async claimCustomerMember(memberId, user) {
+    const id = String(memberId || '').trim().toUpperCase();
+    if (!id || !user || !user.email || !user.emailVerified) {
+      throw new Error('Verify your email and enter the member ID on your membership card.');
+    }
+    await Col.members().doc(id).update({ customerUid: user.uid });
+    const member = await this.getMember(id);
+    if (!member || member.customerUid !== user.uid) throw new Error('Could not connect this membership.');
+    return member;
+  },
+
+  async listCustomerAnnouncements() {
+    const snap = await Col.announcements().where('published', '==', true).limit(30).get();
+    const posts = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => Utils.tsMillis(b.createdAt) - Utils.tsMillis(a.createdAt));
+    return Promise.all(posts.map(async post => ({
+      ...post, attachments: await this.listAnnouncementAttachments(post.id),
+    })));
+  },
+
+  async listAnnouncements() {
+    const snap = await Col.announcements().limit(30).get();
+    const posts = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => Utils.tsMillis(b.createdAt) - Utils.tsMillis(a.createdAt));
+    return Promise.all(posts.map(async post => ({
+      ...post, attachments: await this.listAnnouncementAttachments(post.id),
+    })));
+  },
+
+  async listAnnouncementAttachments(announcementId) {
+    const snap = await Col.announcements().doc(announcementId).collection('attachments').get();
+    return Promise.all(snap.docs.map(async doc => {
+      const attachment = { id: doc.id, ...doc.data() };
+      if (!attachment.path) return attachment;
+      try {
+        attachment.url = await firebase.storage().ref(attachment.path).getDownloadURL();
+      } catch (err) {
+        console.error(`Could not load announcement attachment ${attachment.id}`, err);
+        attachment.unavailable = true;
+      }
+      return attachment;
+    }));
+  },
+
+  async publishAnnouncement({ title, body, authorUid, authorName, files = [], links = [], qrContent = '' }) {
+    const cleanTitle = String(title || '').trim();
+    const cleanBody = String(body || '').trim();
+    const cleanAuthor = String(authorName || '').trim();
+    const cleanQrContent = String(qrContent || '').trim();
+    if (!cleanTitle || cleanTitle.length > 120) throw new Error('Headline must be between 1 and 120 characters.');
+    if (!cleanBody || cleanBody.length > 4000) throw new Error('Message must be between 1 and 4,000 characters.');
+    if (!cleanAuthor || cleanAuthor.length > 80) throw new Error('Staff name must be 80 characters or fewer.');
+    if (cleanQrContent.length > 2000) throw new Error('QR content must be 2,000 characters or fewer.');
+    if (files.length + links.length > 10) throw new Error('Add no more than 10 links and files to one announcement.');
+
+    const preparedFiles = files.map(file => {
+      const contentType = String(file.type || '').toLowerCase();
+      const kind = ANNOUNCEMENT_FILE_KINDS[contentType];
+      if (!kind) throw new Error(`${file.name}: this file type is not supported.`);
+      if (!file.size || file.size > ANNOUNCEMENT_UPLOAD_LIMITS[kind]) {
+        const limit = Math.round(ANNOUNCEMENT_UPLOAD_LIMITS[kind] / 1024 / 1024);
+        throw new Error(`${file.name}: ${kind} files must not exceed ${limit} MB.`);
+      }
+      return { file, contentType, kind };
+    });
+    const preparedLinks = links.map(value => {
+      const url = Utils.safeHttpUrl(value);
+      if (!url || url.length > 2048) throw new Error('Every link must be a valid http:// or https:// URL under 2,048 characters.');
+      return { url, name: new URL(url).hostname.slice(0, 200) };
+    });
+
+    const ref = Col.announcements().doc();
+    const batch = db.batch();
+    const uploaded = [];
+    batch.set(ref, {
+      title: cleanTitle,
+      body: cleanBody,
+      authorUid,
+      authorName: cleanAuthor,
+      published: true,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      ...(cleanQrContent ? { qrContent: cleanQrContent } : {}),
+    });
+
+    try {
+      preparedLinks.forEach(link => {
+        const attachmentId = Utils.generateId('LINK');
+        const attachmentRef = ref.collection('attachments').doc(attachmentId);
+        batch.set(attachmentRef, {
+          kind: 'link', name: link.name, url: link.url,
+          announcementId: ref.id, attachmentId,
+        });
+      });
+      for (const { file, contentType, kind } of preparedFiles) {
+        const attachmentId = Utils.generateId('ATT');
+        const path = `announcements/${ref.id}/${attachmentId}`;
+        const storageRef = firebase.storage().ref(path);
+        await storageRef.put(file, {
+          contentType,
+          customMetadata: { announcementId: ref.id, attachmentId },
+        });
+        uploaded.push(storageRef);
+        batch.set(ref.collection('attachments').doc(attachmentId), {
+          kind,
+          name: String(file.name || 'Attachment').slice(0, 200),
+          path,
+          contentType,
+          size: file.size,
+          announcementId: ref.id,
+          attachmentId,
+        });
+      }
+      await batch.commit();
+      return ref.id;
+    } catch (err) {
+      const cleanup = await Promise.all(uploaded.map(async storageRef => {
+        try { await storageRef.delete(); return null; }
+        catch (cleanupErr) {
+          console.error('Announcement upload cleanup failed', cleanupErr);
+          return cleanupErr;
+        }
+      }));
+      if (cleanup.some(Boolean)) console.error('One or more uploaded announcement files could not be cleaned up.');
+      throw err;
+    }
+  },
+
+  async deleteAnnouncement(id) {
+    const ref = Col.announcements().doc(id);
+    const attachments = await ref.collection('attachments').get();
+    await ref.delete();
+    if (attachments.size) {
+      const batch = db.batch();
+      attachments.docs.forEach(doc => batch.delete(doc.ref));
+      try { await batch.commit(); }
+      catch (err) {
+        throw new Error(`Announcement removed, but attachment records could not be cleaned up: ${err.message}`);
+      }
+    }
+    const media = attachments.docs.map(doc => doc.data()).filter(item => item.path);
+    const cleanup = await Promise.all(media.map(async item => {
+      try { await firebase.storage().ref(item.path).delete(); return null; }
+      catch (err) {
+        if (err.code === 'storage/object-not-found') return null;
+        console.error(`Could not delete announcement file ${item.path}`, err);
+        return err;
+      }
+    }));
+    return { cleanupFailures: cleanup.filter(Boolean).length };
   },
 
   /**

@@ -10,17 +10,20 @@ Firestore) as the backend. No build step — open it, or host it as static files
 1. Create a project at [console.firebase.google.com](https://console.firebase.google.com).
 2. **Build → Authentication → Sign-in method** → enable **Email/Password**.
 3. **Build → Firestore Database** → Create database (start in production mode).
-4. **Project settings → Your apps → Web app** → copy the config object into
+4. **Build → Storage** → create/enable the project's default bucket.
+5. **Project settings → Your apps → Web app** → copy the config object into
    `js/firebase-config.js` (replace the `YOUR_...` placeholders).
-5. Install the Firebase CLI (`npm install -g firebase-tools`), then from this
+6. Install the Firebase CLI (`npm install -g firebase-tools`), then from this
    folder:
    ```
    firebase login
    firebase init firestore   # point it at this same project, keep the default rules file
-   firebase deploy --only firestore:rules
+   firebase deploy --only firestore:rules,storage
    ```
-   This deploys `firestore.rules`, which enforces the same role permissions
-   the UI does (staff/manager/superadmin) — see §6 below.
+   This deploys Firestore and Storage rules for staff/customer access and
+   announcement uploads. If upgrading an existing project, review the
+   first-staff setup in §3 before deploying: staff accounts can no longer
+   provision themselves.
 
 ## 2. Run it
 
@@ -32,13 +35,14 @@ or just open `index.html` directly in a browser (camera scanning requires
 `https://` or `localhost`, so use a local server rather than a bare `file://`
 URL if you want to test QR/barcode scanning).
 
-## 3. First sign-in
+## 3. Set up staff access
 
-There's no seed data. Create a user under **Authentication → Users → Add
-user** in the Firebase console (or sign up via a temporary form — the app
-itself only exposes sign-in). **The very first person to sign in becomes
-Super Admin automatically.** Every sign-in after that defaults to the Staff
-role until a Super Admin promotes them from the **Staff & Roles** page.
+Create the first staff user under **Authentication → Users → Add user** in
+the Firebase console. Copy that user's UID, then create `staff/{uid}` in
+Firestore with `name`, `email`, `role: "superadmin"`, `active: true`, and
+`deactivated: false`. This one-time console step is required because staff
+roles must not be self-assigned. After that, Super Admins can create staff
+accounts from **Staff & Roles**.
 
 Then, as Super Admin:
 1. **Loyalty Settings** — set the base earning rule (₦ per point) and point value.
@@ -69,6 +73,26 @@ Then, as Super Admin:
 - Dashboard with the stat cards from the spec and a 7-day purchase chart
 - Camera-based QR/barcode scanning (`html5-qrcode`) for the till and for
   member lookup
+- Customer portal accounts with email verification, points/value, membership
+  QR and barcode, transaction history, installment plans, and announcements
+- Staff announcement publishing page; published posts appear in the customer
+  portal with images, videos, files, external links, and generated QR codes
+
+Announcements support up to 10 links/files combined. Per-file limits are
+10 MB for images, 50 MB for videos, and 20 MB for documents. QR codes are
+generated from the optional URL or text field. Uploaded media is stored in
+Firebase Storage and only readable through the portal when its announcement
+is published.
+
+### Customer accounts
+
+Customers choose **Customer** on the sign-in screen and create an account
+using the same email address saved on their existing member record. They must
+verify that email, sign in, and enter their member ID to connect the account.
+Firestore rules allow that one-time link only when the verified email matches
+the member record; linked customer accounts can read only their own member
+record and related history. Staff can publish announcements from the
+**Announcements** page.
 
 ## 5. What needs one more step: sending WhatsApp/email
 
@@ -124,6 +148,7 @@ message"), independent of the daily schedule.
 | Manage customer classes, loyalty rules | – | – | ✅ |
 | Manage staff roles | – | – | ✅ |
 | View audit log | – | – | ✅ |
+| Publish customer announcements | ✅ | ✅ | ✅ |
 
 Enforced both in the UI (`js/auth.js` → `PERMISSIONS`) and in
 `firestore.rules`, so a Staff account can't bypass this by calling Firestore
@@ -132,15 +157,21 @@ directly from the browser console.
 ## 7. Data model (Firestore collections)
 
 - `staff/{uid}` — name, email, role
-- `members/{memberId}` — profile fields, `points`, `totalSpent`, `classId`,
+- `members/{memberId}` — profile fields, optional `customerUid`,
+  `points`, `totalSpent`, `classId`,
   `qrValue`/`barcodeValue` (both equal the Member ID), notification prefs
 - `classes/{id}` — name, multiplier, min/max spend, benefits, status
 - `settings/loyalty` — `baseSpendAmount`, `basePointsAwarded`, `pointValue`,
   `autoClassAssignment`, `whatsappEnabled`, `emailEnabled`
 - `transactions/{id}` — every Purchase / Points Redeemed / Manual Adjustment
   / Refund / Class Upgrade, append-only, with the rule snapshot on purchases
+- `installments/{id}` and `installmentPayments/{id}` — customer plans,
+  balances, due dates, and payment history
 - `classHistory/{id}` — previous → new class, reason, date
 - `notifications/{id}` — channel, message, status, deliveryStatus
+- `announcements/{id}` — published customer-facing title, body, author and date
+- `announcements/{id}/attachments/{attachmentId}` — validated link or uploaded
+  media metadata; uploaded files live under `announcements/{id}/` in Firebase Storage
 - `auditLog/{id}` — every settings/class/staff change, append-only
 - `counters/memberId` — the running sequence used to mint `DRL-000001` etc.
 

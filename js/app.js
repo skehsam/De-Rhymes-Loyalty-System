@@ -20,6 +20,7 @@ const App = {
     ['Settings', 'editLoyaltyRules'],
     ['Transactions', 'viewReports'],
     ['Notifications', 'viewReports'],
+    ['Announcements', 'manageAnnouncements'],
     ['Reports', 'viewReports'],
     ['Staff', 'manageStaff'],
     ['AuditView', 'viewAuditLog'],
@@ -65,6 +66,7 @@ const App = {
       checkout: () => Checkout.reset(opts.memberId),
       transactions: () => Transactions.load(),
       notifications: () => Notifications.load(),
+      announcements: () => Announcements.load(),
       reports: () => Reports.load(),
       staff: () => Staff.load(),
       audit: () => AuditView.load(),
@@ -169,8 +171,32 @@ const App = {
 };
 
 // ---------------- Login ----------------
+function setLoginMode(mode) {
+  Auth.loginMode = mode;
+  sessionStorage.setItem('loginMode', mode);
+  const customer = mode === 'customer';
+  document.getElementById('btn-staff-mode').classList.toggle('active', !customer);
+  document.getElementById('btn-customer-mode').classList.toggle('active', customer);
+  document.getElementById('login-form').style.display = customer ? 'none' : '';
+  document.getElementById('customer-login-form').style.display = customer ? '' : 'none';
+  document.getElementById('customer-register-form').style.display = 'none';
+  document.getElementById('staff-login-hint').style.display = customer ? 'none' : '';
+}
+
+document.getElementById('btn-staff-mode').onclick = () => setLoginMode('staff');
+document.getElementById('btn-customer-mode').onclick = () => setLoginMode('customer');
+document.getElementById('btn-customer-register').onclick = () => {
+  document.getElementById('customer-login-form').style.display = 'none';
+  document.getElementById('customer-register-form').style.display = '';
+};
+document.getElementById('btn-customer-back').onclick = () => {
+  document.getElementById('customer-register-form').style.display = 'none';
+  document.getElementById('customer-login-form').style.display = '';
+};
+
 document.getElementById('login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  setLoginMode('staff');
   const email = document.getElementById('login-email').value.trim();
   const password = document.getElementById('login-password').value;
   const errEl = document.getElementById('login-error');
@@ -182,12 +208,57 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
   }
 });
 
+document.getElementById('customer-login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  setLoginMode('customer');
+  const email = document.getElementById('customer-login-email').value.trim();
+  const password = document.getElementById('customer-login-password').value;
+  const errEl = document.getElementById('customer-login-error');
+  errEl.textContent = '';
+  document.getElementById('customer-login-note').textContent = '';
+  try {
+    await Auth.login(email, password);
+  } catch (err) {
+    errEl.textContent = 'Could not sign in — check the email and password.';
+  }
+});
+
+document.getElementById('customer-register-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = document.getElementById('customer-register-email').value.trim();
+  const password = document.getElementById('customer-register-password').value;
+  const confirmation = document.getElementById('customer-register-confirm').value;
+  const error = document.getElementById('customer-register-error');
+  const note = document.getElementById('customer-register-note');
+  error.textContent = '';
+  note.textContent = '';
+  if (password.length < 8) { error.textContent = 'Use a password with at least 8 characters.'; return; }
+  if (password !== confirmation) { error.textContent = 'The passwords do not match.'; return; }
+  const button = e.currentTarget.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    await Auth.registerCustomer(email, password);
+    document.getElementById('customer-login-email').value = email;
+    document.getElementById('customer-register-form').style.display = 'none';
+    document.getElementById('customer-login-form').style.display = '';
+    document.getElementById('customer-login-note').textContent =
+      'Account created. Verify your email using the link we sent, then sign in and connect your member ID.';
+  } catch (err) {
+    console.error('Customer account creation failed', err);
+    error.textContent = err.code === 'auth/email-already-in-use'
+      ? 'An account already uses this email. Sign in or reset your password.'
+      : (err.message || 'Could not create your account.');
+  } finally {
+    button.disabled = false;
+  }
+});
+
 document.getElementById('btn-logout').addEventListener('click', () => Auth.logout());
 
-document.getElementById('btn-forgot').addEventListener('click', async () => {
-  const email = document.getElementById('login-email').value.trim();
-  const errEl = document.getElementById('login-error');
-  const noteEl = document.getElementById('login-note');
+async function sendPasswordReset(customer) {
+  const email = document.getElementById(customer ? 'customer-login-email' : 'login-email').value.trim();
+  const errEl = document.getElementById(customer ? 'customer-login-error' : 'login-error');
+  const noteEl = document.getElementById(customer ? 'customer-login-note' : 'login-note');
   errEl.textContent = ''; noteEl.textContent = '';
   if (!email) { errEl.textContent = 'Type your email above first, then press "Forgot password?".'; return; }
   try {
@@ -202,11 +273,19 @@ document.getElementById('btn-forgot').addEventListener('click', async () => {
     };
     errEl.textContent = msgs[err.code] || ('Could not send reset email (' + (err.code || err.message) + ')');
   }
-});
+}
+document.getElementById('btn-forgot').onclick = () => sendPasswordReset(false);
+document.getElementById('btn-customer-forgot').onclick = () => sendPasswordReset(true);
 
 // ---------------- Boot ----------------
 Auth.init(async (user, err) => {
-  if (user) {
+  if (user && Auth.profile?.role === 'customer') {
+    document.getElementById('login-screen').style.display = 'none';
+    document.getElementById('app').classList.remove('ready');
+    document.getElementById('customer-app').classList.add('ready');
+    Customer.init();
+  } else if (user) {
+    document.getElementById('customer-app').classList.remove('ready');
     document.getElementById('login-screen').style.display = 'none';
     document.getElementById('app').classList.add('ready');
     document.getElementById('who-name').textContent = Auth.profile.name || Auth.currentUser.email;
@@ -223,17 +302,23 @@ Auth.init(async (user, err) => {
       ? 'You were signed out after ' + App.IDLE_MINUTES + ' minutes of inactivity.' : '';
     App.idleExpired = false;
     document.querySelectorAll('.overlay.open').forEach(ov => ov.classList.remove('open'));
+    document.getElementById('customer-app').classList.remove('ready');
     document.getElementById('login-screen').style.display = 'grid';
     document.getElementById('app').classList.remove('ready');
     if (err) {
       const deactivated = err.code === 'staff/deactivated';
-      document.getElementById('login-error').textContent = deactivated
-        ? 'This account has been deactivated. Please contact a Super Admin.' :
-        'Signed in, but the staff profile could not be loaded (' + (err.code || err.message) +
-        '). If this is a new project, deploy the Firestore rules: firebase deploy --only firestore:rules';
+      const customer = Auth.loginMode === 'customer' || err.code === 'customer/email-not-verified';
+      if (customer) setLoginMode('customer');
+      const errorEl = document.getElementById(customer ? 'customer-login-error' : 'login-error');
+      errorEl.textContent = deactivated
+        ? 'This account has been deactivated. Please contact a Super Admin.'
+        : err.code === 'customer/email-not-verified'
+          ? 'Please verify your email using the link we sent, then sign in again.'
+          : 'Could not load your account (' + (err.code || err.message) + '). Please try again or contact De Rhymes staff.';
       auth.signOut();
     }
   }
 });
 
+if (Auth.loginMode === 'customer') setLoginMode('customer');
 window.App = App;

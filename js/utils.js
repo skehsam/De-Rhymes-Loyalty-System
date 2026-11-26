@@ -126,6 +126,60 @@ function escapeHtml(str) {
   }[s]));
 }
 
+function safeHttpUrl(value) {
+  try {
+    const url = new URL(String(value || '').trim());
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function renderAnnouncementAttachments(attachments = []) {
+  return attachments.map(attachment => {
+    const name = escapeHtml(attachment.name || 'Attachment');
+    if (attachment.unavailable) return `<p class="hint announcement-attachment-error">${name} is currently unavailable.</p>`;
+    const url = safeHttpUrl(attachment.url);
+    if (!url) return `<p class="hint">${name}</p>`;
+    const href = escapeHtml(url);
+    if (attachment.kind === 'image') {
+      return `<a class="announcement-image-link" href="${href}" target="_blank" rel="noopener noreferrer"><img class="announcement-image" src="${href}" alt="${name}" loading="lazy"></a>`;
+    }
+    if (attachment.kind === 'video') {
+      return `<video class="announcement-video" controls preload="metadata"><source src="${href}" type="${escapeHtml(attachment.contentType || 'video/mp4')}"></video>`;
+    }
+    if (attachment.kind === 'file') {
+      const size = Number(attachment.size) || 0;
+      const sizeLabel = size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`;
+      return `<a class="announcement-file" href="${href}" target="_blank" rel="noopener noreferrer" download>${name} <span>(${sizeLabel})</span></a>`;
+    }
+    if (attachment.kind === 'link') {
+      return `<a class="announcement-external-link" href="${href}" target="_blank" rel="noopener noreferrer">${name} ↗</a>`;
+    }
+    return '';
+  }).join('');
+}
+
+function announcementQrMarkup(content) {
+  const value = String(content || '').trim();
+  if (!value) return '';
+  return `<div class="announcement-qr"><canvas class="announcement-qr-code" data-qr-content="${escapeHtml(value)}" aria-label="Announcement QR code"></canvas><span class="hint">Scan to open</span></div>`;
+}
+
+async function renderAnnouncementQrCodes(root = document) {
+  const canvases = [...root.querySelectorAll('.announcement-qr-code')];
+  await Promise.all(canvases.map(async canvas => {
+    try { await Codes.renderQR(canvas, canvas.dataset.qrContent); }
+    catch (err) {
+      console.error('Announcement QR code could not be rendered', err);
+      const status = document.createElement('span');
+      status.className = 'hint announcement-attachment-error';
+      status.textContent = 'QR preview unavailable. Check your connection and try again.';
+      canvas.replaceWith(status);
+    }
+  }));
+}
+
 function initials(name) {
   return String(name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() || '').join('');
 }
@@ -147,6 +201,7 @@ function toast(message, kind = 'default') {
 window.Utils = {
   calculatePoints, pointsToCash, formatNaira, formatPoints, formatMultiplier,
   formatDate, formatMemberId, generateTxnId, generateId, classForSpend,
-  debounce, escapeHtml, initials, toast,
+  debounce, escapeHtml, safeHttpUrl, renderAnnouncementAttachments,
+  announcementQrMarkup, renderAnnouncementQrCodes, initials, toast,
   toDate, tsMillis, renderTemplate, generateCardToken, downloadCSV
 };

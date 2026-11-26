@@ -22,7 +22,11 @@
 <div id="login-screen">
   <div class="login-card">
     <img class="login-logo" src="assets/logo.png" alt="De Rhymes">
-    <p class="login-sub">Loyalty &amp; membership console</p>
+    <p class="login-sub">Your De Rhymes loyalty account</p>
+    <div class="login-mode-switch" role="group" aria-label="Choose account type">
+      <button type="button" class="active" id="btn-staff-mode">Staff</button>
+      <button type="button" id="btn-customer-mode">Customer</button>
+    </div>
     <form id="login-form">
       <div class="field">
         <label>Email</label>
@@ -37,8 +41,186 @@
       <button class="btn btn-primary btn-block" type="submit" style="margin-top:6px;">Sign in</button>
       <button type="button" class="link-btn" id="btn-forgot">Forgot password?</button>
     </form>
-    <p class="hint" style="margin-top:16px;">First sign-in on a fresh project becomes Super Admin automatically.</p>
+    <form id="customer-login-form" style="display:none;">
+      <div class="field">
+        <label>Email</label>
+        <input type="email" id="customer-login-email" autocomplete="username" required>
+      </div>
+      <div class="field" style="margin-top:12px;">
+        <label>Password</label>
+        <input type="password" id="customer-login-password" autocomplete="current-password" required>
+      </div>
+      <div class="login-error" id="customer-login-error"></div>
+      <div class="login-note" id="customer-login-note"></div>
+      <button class="btn btn-primary btn-block" type="submit" style="margin-top:6px;">Sign in to my account</button>
+      <button type="button" class="link-btn" id="btn-customer-forgot">Forgot password?</button>
+      <button type="button" class="link-btn" id="btn-customer-register">Create customer account</button>
+    </form>
+    <form id="customer-register-form" style="display:none;">
+      <p class="hint" style="margin:0 0 14px;">Use the same email address already saved on your De Rhymes membership. We’ll send you a verification link before you connect your account.</p>
+      <div class="field">
+        <label>Membership email</label>
+        <input type="email" id="customer-register-email" autocomplete="email" required>
+      </div>
+      <div class="field" style="margin-top:12px;">
+        <label>Create password</label>
+        <input type="password" id="customer-register-password" autocomplete="new-password" minlength="8" required>
+      </div>
+      <div class="field" style="margin-top:12px;">
+        <label>Confirm password</label>
+        <input type="password" id="customer-register-confirm" autocomplete="new-password" minlength="8" required>
+      </div>
+      <div class="login-error" id="customer-register-error"></div>
+      <div class="login-note" id="customer-register-note"></div>
+      <button class="btn btn-primary btn-block" type="submit" style="margin-top:6px;">Create my account</button>
+      <button type="button" class="link-btn" id="btn-customer-back">Back to customer sign in</button>
+    </form>
+   <!--<p class="hint" id="staff-login-hint" style="margin-top:16px;">
+    Staff accounts are provisioned by a Super Admin. See the README for first-time setup.</p>-->
   </div>
+</div>
+
+<!-- ================= CUSTOMER PORTAL ================= -->
+<div id="customer-app">
+  <header class="customer-topbar">
+    <div class="customer-brand"><img src="assets/logo-badge.png" alt=""><span>De Rhymes<small>MEMBER PORTAL</small></span></div>
+    <div class="customer-account"><span id="customer-account-name"></span><button class="btn btn-sm customer-icon-button" type="button" id="customer-theme-toggle" aria-label="Switch to light mode" title="Switch theme" aria-pressed="false"><svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg><svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.5 8.5 0 1 0 20.5 15.5Z"/></svg></button><button class="btn btn-sm" id="customer-logout">Sign out</button></div>
+  </header>
+  <main class="customer-main">
+    <section class="panel customer-link-panel" id="customer-link-panel" style="display:none;">
+      <p class="eyebrow">ONE LAST STEP</p>
+      <h1>Connect your membership</h1>
+      <p>Enter the member ID shown on your De Rhymes membership card. It will only connect if it matches the email address you verified.</p>
+      <form id="customer-link-form" class="customer-link-form">
+        <div class="field"><label for="customer-member-id">Member ID</label><input id="customer-member-id" type="text" placeholder="DRL-000001" autocomplete="off" required></div>
+        <button class="btn btn-primary" type="submit">Connect membership</button>
+      </form>
+      <div class="login-error" id="customer-link-error"></div>
+    </section>
+
+    <div id="customer-dashboard" style="display:none;">
+      <div class="customer-welcome">
+        <div><p class="eyebrow">YOUR LOYALTY ACCOUNT</p><h1>Welcome, <span id="customer-name"></span></h1><p id="customer-member-sub"></p></div>
+        <button class="btn customer-icon-button" id="customer-refresh" type="button" aria-label="Refresh account" title="Refresh account"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2"/></svg></button>
+      </div>
+      <nav class="customer-tabs" aria-label="Your account">
+        <button class="active" type="button" data-customer-view="overview" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="5" rx="1"/><rect x="13" y="10" width="8" height="11" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/></svg><span>Overview</span></button>
+        <button type="button" data-customer-view="installments"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5 2 2 5-5"/></svg><span>Installments</span></button>
+        <button type="button" data-customer-view="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"/><path d="M3 3v5h5m4-1v5l3 2"/></svg><span>History</span></button>
+        <button type="button" data-customer-view="announcements"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11v2a2 2 0 0 0 2 2h2l9 5V4l-9 5H6a2 2 0 0 0-2 2Z"/><path d="m8 15 1.5 5H13l-2-4m8-7a4 4 0 0 1 0 6"/></svg><span>News</span></button>
+        <button type="button" data-customer-view="profile"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Profile</span></button>
+      </nav>
+      <section class="customer-view active" id="customer-view-overview">
+        <div class="grid grid-3" id="customer-stats"></div>
+        <section class="panel customer-announcement-banner" aria-label="Latest announcements">
+          <div class="customer-announcement-banner-head">
+            <p class="panel-title">Latest announcements</p>
+            <div id="customer-announcement-controls"></div>
+          </div>
+          <div id="customer-announcement-preview"></div>
+        </section>
+        <div class="grid customer-overview-grid">
+          <div class="panel customer-card-panel">
+            <p class="panel-title">Your digital membership card</p>
+            <div class="customer-card-stage" id="customer-card-stage" tabindex="0" aria-label="Interactive membership card. Move or drag to rotate it.">
+              <div class="customer-membership-card member-card" id="customer-interactive-card">
+                <div class="customer-card-face customer-card-front">
+                  <img class="mc-art" src="assets/card-template.png" alt="">
+                  <span class="mc-class" id="customer-card-class"></span>
+                  <div class="mc-codes customer-card-codes"><svg id="customer-barcode" aria-label="Membership barcode"></svg></div>
+                  <canvas class="customer-card-qr" id="customer-qr" aria-label="Membership QR code"></canvas>
+                  <h2 class="mc-name" id="customer-card-name"></h2>
+                  <p class="mc-id" id="customer-card-id"></p>
+                </div>
+                <div class="customer-card-face customer-card-back" aria-hidden="true">
+                  <img class="customer-card-back-logo" src="assets/logo-badge.png" alt="">
+                  <p class="customer-card-back-label">MEMBERSHIP CARD</p>
+                  <p class="customer-card-back-name" id="customer-card-back-name"></p>
+                  <p class="customer-card-back-id" id="customer-card-back-id"></p>
+                  <p class="customer-card-back-class" id="customer-card-back-class"></p>
+                  <p class="customer-card-back-note">Present your card to earn and redeem loyalty points.</p>
+                </div>
+              </div>
+            </div>
+            <div class="customer-card-actions">
+              <button type="button" class="btn btn-sm customer-card-flip" id="customer-card-flip" aria-pressed="false">Show card back</button>
+              <button type="button" class="btn btn-sm" id="customer-card-full">View full card</button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="customer-view" id="customer-view-installments">
+        <div class="customer-section-head"><div><h2>Installment plans</h2><p>Your plan progress and upcoming payments.</p></div></div>
+        <div id="customer-installments"></div>
+      </section>
+      <section class="customer-view" id="customer-view-history">
+        <div class="customer-section-head"><div><h2>Transaction history</h2><p>Your purchases, points, and other loyalty activity.</p></div></div>
+        <div class="panel customer-table-wrap"><table class="ledger"><thead><tr><th>Date</th><th>Activity</th><th class="num">Amount</th><th class="num">Points</th><th class="num">Balance</th></tr></thead><tbody id="customer-transactions"></tbody></table></div>
+      </section>
+      <section class="customer-view" id="customer-view-announcements">
+        <div class="customer-section-head"><div><h2>Announcements</h2><p>News and updates from De Rhymes.</p></div></div>
+        <div id="customer-announcements"></div>
+      </section>
+      <section class="customer-view" id="customer-view-profile">
+        <div class="customer-section-head"><div><h2>Your profile</h2><p>Update your contact details and profile picture. Your membership class is managed by De Rhymes.</p></div></div>
+        <div class="panel customer-profile-panel">
+          <div class="customer-profile-photo-wrap">
+            <img id="customer-profile-photo" class="customer-profile-photo" alt="Your profile picture" style="display:none;">
+            <div id="customer-profile-photo-placeholder" class="customer-profile-photo-placeholder" aria-hidden="true"></div>
+            <div>
+              <label class="field-label" for="customer-profile-photo-input">Profile picture</label>
+              <input type="file" id="customer-profile-photo-input" accept="image/jpeg,image/png,image/webp">
+              <p class="hint">JPG, PNG, or WebP, up to 5 MB. Resized before saving.</p>
+              <button type="button" class="btn btn-sm" id="customer-profile-photo-upload">Upload picture</button>
+              <span class="hint" id="customer-profile-photo-status" role="status"></span>
+            </div>
+          </div>
+          <form id="customer-profile-form">
+            <div class="field-row">
+              <div class="field"><label for="customer-profile-name">Full name</label><input id="customer-profile-name" type="text" maxlength="120" required></div>
+              <div class="field"><label for="customer-profile-phone">Phone number</label><input id="customer-profile-phone" type="tel" maxlength="40" required></div>
+            </div>
+            <div class="field-row">
+              <div class="field"><label for="customer-profile-email">Membership email</label><input id="customer-profile-email" type="email" readonly aria-describedby="customer-profile-email-hint"><span class="hint" id="customer-profile-email-hint">Contact De Rhymes staff to change your membership email.</span></div>
+              <div class="field"><label for="customer-profile-dob">Date of birth</label><input id="customer-profile-dob" type="date"></div>
+            </div>
+            <div class="field-row">
+              <div class="field"><label for="customer-profile-address">Address</label><input id="customer-profile-address" type="text" maxlength="300"></div>
+              <div class="field"><label for="customer-profile-gender">Gender</label><select id="customer-profile-gender"><option value="">Prefer not to say</option><option>Female</option><option>Male</option><option>Other</option></select></div>
+            </div>
+            <div class="field"><label for="customer-profile-class">Membership class (managed by De Rhymes)</label><input id="customer-profile-class" type="text" readonly></div>
+            <button class="btn btn-primary" type="submit">Save profile</button>
+            <span class="hint" id="customer-profile-status" role="status"></span>
+          </form>
+        </div>
+      </section>
+    </div>
+    <dialog class="customer-announcement-dialog" id="customer-announcement-dialog" aria-labelledby="customer-announcement-dialog-title">
+      <div class="customer-announcement-dialog-head">
+        <h2 id="customer-announcement-dialog-title">Announcement</h2>
+        <button class="btn btn-sm" type="button" data-announcement-close aria-label="Close announcement">Close</button>
+      </div>
+      <div id="customer-announcement-detail"></div>
+    </dialog>
+    <dialog class="customer-card-dialog" id="customer-card-dialog" aria-labelledby="customer-card-dialog-title">
+      <div class="customer-card-dialog-head">
+        <h2 id="customer-card-dialog-title">Your membership card</h2>
+        <button class="btn btn-sm" type="button" data-card-close aria-label="Close full card view">Close</button>
+      </div>
+      <div class="customer-card-full-stage">
+        <div class="customer-membership-card member-card customer-card-full-card">
+          <div class="customer-card-face customer-card-front">
+            <img class="mc-art" src="assets/card-template.png" alt="">
+            <span class="mc-class" id="customer-full-card-class"></span>
+            <div class="mc-codes customer-card-codes"><svg id="customer-full-barcode" aria-label="Membership barcode"></svg></div>
+            <canvas class="customer-card-qr" id="customer-full-qr" aria-label="Membership QR code"></canvas>
+            <h2 class="mc-name" id="customer-full-card-name"></h2>
+            <p class="mc-id" id="customer-full-card-id"></p>
+          </div>
+        </div>
+      </div>
+    </dialog>
+  </main>
 </div>
 
 <!-- ================= APP ================= -->
@@ -74,6 +256,7 @@
         <div class="nav-group-label">RECORDS</div>
         <button type="button" class="nav-item" data-view="transactions" data-requires="viewReports"><span class="dot"></span>Transactions</button>
         <button type="button" class="nav-item" data-view="notifications" data-requires="viewReports"><span class="dot"></span>Notifications</button>
+        <button type="button" class="nav-item" data-view="announcements" data-requires="manageAnnouncements"><span class="dot"></span>Announcements</button>
         <button type="button" class="nav-item" data-view="reports" data-requires="viewReports"><span class="dot"></span>Reports</button>
       </div>
 
@@ -377,6 +560,27 @@
           <thead><tr><th>Member</th><th>Channel</th><th>Type</th><th>Message</th><th>Status</th><th>Date</th><th></th></tr></thead>
           <tbody id="notif-tbody"></tbody>
         </table>
+      </div>
+    </section>
+
+    <!-- ---------- ANNOUNCEMENTS ---------- -->
+    <section class="view" id="view-announcements">
+      <div class="page-head"><div><h1>Customer Announcements</h1><p>Publish news and updates for members to see in their customer portal.</p></div></div>
+      <div class="grid grid-2 announcement-layout">
+        <div class="panel">
+          <p class="panel-title">Publish an announcement</p>
+          <form id="announcement-form">
+            <div class="field" style="margin-bottom:12px;"><label for="announcement-title">Headline</label><input id="announcement-title" type="text" maxlength="120" required></div>
+            <div class="field" style="margin-bottom:12px;"><label for="announcement-body">Message</label><textarea id="announcement-body" rows="6" maxlength="4000" required></textarea><span class="hint">Up to 4,000 characters.</span></div>
+            <div class="field" style="margin-bottom:12px;"><label for="announcement-links">Links (one URL per line)</label><textarea id="announcement-links" rows="3" placeholder="https://example.com"></textarea><span class="hint">Use http:// or https:// links; up to 10 links and files combined.</span></div>
+            <div class="field" style="margin-bottom:12px;"><label for="announcement-files">Images, videos, or files</label><input id="announcement-files" type="file" multiple accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"><span class="hint">Images up to 10 MB, videos up to 50 MB, files up to 20 MB each. Up to 10 links and files combined.</span><span class="hint" id="announcement-files-summary"></span></div>
+            <div class="field" style="margin-bottom:12px;"><label for="announcement-qr-content">QR code (optional URL or text)</label><input id="announcement-qr-content" type="text" maxlength="2000" placeholder="https://example.com"><span class="hint">A QR code will appear with the published announcement.</span><div class="announcement-qr-preview"><canvas id="announcement-qr-preview" aria-label="Announcement QR code preview" style="display:none;"></canvas><span id="announcement-qr-status" class="hint"></span></div></div>
+            <div class="login-error" id="announcement-error"></div>
+            <p class="hint" id="announcement-upload-status" role="status" aria-live="polite"></p>
+            <button class="btn btn-primary" type="submit">Publish to customers</button>
+          </form>
+        </div>
+        <div class="panel"><p class="panel-title">Published announcements</p><div id="announcement-list"></div></div>
       </div>
     </section>
 
@@ -721,6 +925,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 
 <!-- QR + barcode generation, camera scanning -->
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
@@ -733,6 +938,8 @@
 <script src="js/auth.js"></script>
 <script src="js/scanner.js"></script>
 <script src="js/members.js"></script>
+<script src="js/customer.js"></script>
+<script src="js/announcements.js"></script>
 <script src="js/classes.js"></script>
 <script src="js/checkout.js"></script>
 <script src="js/redeem.js"></script>

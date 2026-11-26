@@ -18,6 +18,7 @@ const PERMISSIONS = {
   manageStaff: ['superadmin'],
   viewAuditLog: ['superadmin'],
   viewReports: ['superadmin', 'manager'],
+  manageAnnouncements: ['superadmin', 'manager', 'staff'],
 
   // Installment Payment Management (spec: staff can create/record if permitted,
   // manager can approve corrections, only superadmin/manager can void/correct
@@ -33,6 +34,7 @@ const PERMISSIONS = {
 const Auth = {
   currentUser: null,
   profile: null,
+  loginMode: sessionStorage.getItem('loginMode') || 'staff',
 
   can(feature) {
     if (!this.profile) return false;
@@ -49,18 +51,28 @@ const Auth = {
   },
 
   async logout() {
+    sessionStorage.removeItem('loginMode');
+    this.loginMode = 'staff';
     await auth.signOut();
   },
 
   async loadProfile(user) {
     let profile = await DB.getStaffProfile(user.uid);
     if (!profile) {
-      // First person to sign in becomes Super Admin (bootstrap path).
-      const anyStaff = await DB.listStaff();
-      const role = anyStaff.length === 0 ? 'superadmin' : 'staff';
-      const data = { name: user.email.split('@')[0], email: user.email, role, active: role !== 'staff' ? true : false };
-      await DB.upsertStaff(user.uid, data, user.email);
-      profile = { uid: user.uid, ...data };
+      if (!user.emailVerified) {
+        const e = new Error('Please verify your email before signing in to the customer portal.');
+        e.code = 'customer/email-not-verified';
+        throw e;
+      }
+      const member = await DB.getCustomerMember(user.uid);
+      this.profile = {
+        uid: user.uid,
+        email: user.email,
+        name: member?.fullName || user.email,
+        role: 'customer',
+        memberId: member?.memberId || null,
+      };
+      return this.profile;
     }
     if (profile.deactivated === true) {
       const e = new Error('This account has been deactivated.');
@@ -69,6 +81,18 @@ const Auth = {
     }
     this.profile = profile;
     return profile;
+  },
+
+  async registerCustomer(email, password) {
+    let secondary;
+    try { secondary = firebase.app('secondary'); }
+    catch (e) { secondary = firebase.initializeApp(firebaseConfig, 'secondary'); }
+    try {
+      const cred = await secondary.auth().createUserWithEmailAndPassword(email, password);
+      await cred.user.sendEmailVerification();
+    } finally {
+      await secondary.auth().signOut();
+    }
   },
 
   applyRoleVisibility() {
@@ -93,7 +117,7 @@ const Auth = {
       }
       try {
         await this.loadProfile(user);
-        this.applyRoleVisibility();
+        if (this.profile.role !== 'customer') this.applyRoleVisibility();
         onReady(user);
       } catch (err) {
         // Signed in to Firebase but couldn't read/create the staff record

@@ -5,7 +5,7 @@ const firebaseConfig = {
   projectId: "de-rhymes-loyalty",
   storageBucket: "de-rhymes-loyalty.firebasestorage.app",
   messagingSenderId: "1:154185596808:web:4c0c4b0233428d7a81843d",
-  appId: "YOUR_APP_ID"
+  appId: "1:154185596808:web:4c0c4b0233428d7a81843d"
 };
 
 firebase.initializeApp(firebaseConfig);
