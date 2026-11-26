@@ -31,9 +31,25 @@ const PERMISSIONS = {
   viewInstallmentReports: ['superadmin', 'manager'],
 };
 
+const AuthTimeout = {
+  ms: 10000,
+  run(promise, message = 'The connection is taking too long. Check your internet connection and try again.') {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error(message);
+        error.code = 'auth/timeout';
+        reject(error);
+      }, this.ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  },
+};
+
 const Auth = {
   currentUser: null,
   profile: null,
+  authGeneration: 0,
   loginMode: sessionStorage.getItem('loginMode') || 'staff',
 
   can(feature) {
@@ -42,12 +58,25 @@ const Auth = {
   },
 
   async login(email, password) {
-    const cred = await auth.signInWithEmailAndPassword(email, password);
-    return cred.user;
+    let lastError;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const cred = await AuthTimeout.run(
+          auth.signInWithEmailAndPassword(email, password),
+          'Sign-in is taking too long. Check your internet connection and try again.',
+        );
+        return cred.user;
+      } catch (error) {
+        lastError = error;
+        if (error.code !== 'auth/timeout' && error.code !== 'auth/network-request-failed') throw error;
+        if (attempt === 0) await auth.signOut().catch(() => {});
+      }
+    }
+    throw lastError;
   },
 
   async resetPassword(email) {
-    await auth.sendPasswordResetEmail(email);
+    await AuthTimeout.run(auth.sendPasswordResetEmail(email), 'Password reset is taking too long. Check your internet connection and try again.');
   },
 
   async logout() {
@@ -57,14 +86,20 @@ const Auth = {
   },
 
   async loadProfile(user) {
-    let profile = await DB.getStaffProfile(user.uid);
+    let profile = await AuthTimeout.run(
+      DB.getStaffProfile(user.uid),
+      'Could not confirm your account in time. Check your internet connection and try again.',
+    );
     if (!profile) {
       if (!user.emailVerified) {
         const e = new Error('Please verify your email before signing in to the customer portal.');
         e.code = 'customer/email-not-verified';
         throw e;
       }
-      const member = await DB.getCustomerMember(user.uid);
+      const member = await AuthTimeout.run(
+        DB.getCustomerMember(user.uid),
+        'Could not load your membership in time. Check your internet connection and try again.',
+      );
       this.profile = {
         uid: user.uid,
         email: user.email,
@@ -88,8 +123,14 @@ const Auth = {
     try { secondary = firebase.app('secondary'); }
     catch (e) { secondary = firebase.initializeApp(firebaseConfig, 'secondary'); }
     try {
-      const cred = await secondary.auth().createUserWithEmailAndPassword(email, password);
-      await cred.user.sendEmailVerification();
+      const cred = await AuthTimeout.run(
+        secondary.auth().createUserWithEmailAndPassword(email, password),
+        'Account creation is taking too long. Check your internet connection and try again.',
+      );
+      await AuthTimeout.run(
+        cred.user.sendEmailVerification(),
+        'The verification email could not be sent in time. Check your internet connection and try again.',
+      );
     } finally {
       await secondary.auth().signOut();
     }
@@ -110,16 +151,20 @@ const Auth = {
 
   init(onReady) {
     auth.onAuthStateChanged(async (user) => {
+      const generation = ++this.authGeneration;
       this.currentUser = user;
       if (!user) {
         this.profile = null;
+        if (generation !== this.authGeneration) return;
         return onReady(null);
       }
       try {
         await this.loadProfile(user);
+        if (generation !== this.authGeneration || auth.currentUser?.uid !== user.uid) return;
         if (this.profile.role !== 'customer') this.applyRoleVisibility();
         onReady(user);
       } catch (err) {
+        if (generation !== this.authGeneration || auth.currentUser?.uid !== user.uid) return;
         // Signed in to Firebase but couldn't read/create the staff record
         // (usually Firestore rules not deployed yet). Don't leave a blank screen.
         console.error('Could not load staff profile', err);

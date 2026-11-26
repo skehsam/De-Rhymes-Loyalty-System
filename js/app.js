@@ -180,7 +180,8 @@ function setLoginMode(mode) {
   document.getElementById('login-form').style.display = customer ? 'none' : '';
   document.getElementById('customer-login-form').style.display = customer ? '' : 'none';
   document.getElementById('customer-register-form').style.display = 'none';
-  document.getElementById('staff-login-hint').style.display = customer ? 'none' : '';
+  const staffHint = document.getElementById('staff-login-hint');
+  if (staffHint) staffHint.style.display = customer ? 'none' : '';
 }
 
 document.getElementById('btn-staff-mode').onclick = () => setLoginMode('staff');
@@ -200,11 +201,30 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
   const email = document.getElementById('login-email').value.trim();
   const password = document.getElementById('login-password').value;
   const errEl = document.getElementById('login-error');
+  const noteEl = document.getElementById('login-note');
+  const button = e.currentTarget.querySelector('button[type="submit"]');
   errEl.textContent = '';
+  noteEl.textContent = 'Signing in...';
+  button.disabled = true;
   try {
     await Auth.login(email, password);
+    noteEl.textContent = 'Sign-in succeeded. Checking your account...';
   } catch (err) {
-    errEl.textContent = 'Could not sign in — check the email and password.';
+    const msgs = {
+      'auth/invalid-email': 'That email address is not valid.',
+      'auth/user-disabled': 'This account has been disabled. Contact De Rhymes staff.',
+      'auth/user-not-found': 'No account exists for that email.',
+      'auth/wrong-password': 'The email or password is incorrect.',
+      'auth/invalid-credential': 'The email or password is incorrect.',
+      'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.',
+      'auth/network-request-failed': 'Network problem reaching Firebase. Check your connection.',
+      'auth/timeout': 'Sign-in took too long. Check your connection and try again.',
+    };
+    noteEl.textContent = '';
+    errEl.textContent = msgs[err.code] || 'Could not sign in. Check the email and password.';
+    if (err.code === 'auth/timeout') auth.signOut().catch(() => {});
+  } finally {
+    button.disabled = false;
   }
 });
 
@@ -214,12 +234,30 @@ document.getElementById('customer-login-form').addEventListener('submit', async 
   const email = document.getElementById('customer-login-email').value.trim();
   const password = document.getElementById('customer-login-password').value;
   const errEl = document.getElementById('customer-login-error');
+  const noteEl = document.getElementById('customer-login-note');
+  const button = e.currentTarget.querySelector('button[type="submit"]');
   errEl.textContent = '';
-  document.getElementById('customer-login-note').textContent = '';
+  noteEl.textContent = 'Signing in...';
+  button.disabled = true;
   try {
     await Auth.login(email, password);
+    noteEl.textContent = 'Sign-in succeeded. Checking your account...';
   } catch (err) {
-    errEl.textContent = 'Could not sign in — check the email and password.';
+    const msgs = {
+      'auth/invalid-email': 'That email address is not valid.',
+      'auth/user-disabled': 'This account has been disabled. Contact De Rhymes staff.',
+      'auth/user-not-found': 'No account exists for that email.',
+      'auth/wrong-password': 'The email or password is incorrect.',
+      'auth/invalid-credential': 'The email or password is incorrect.',
+      'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.',
+      'auth/network-request-failed': 'Network problem reaching Firebase. Check your connection.',
+      'auth/timeout': 'Sign-in took too long. Check your connection and try again.',
+    };
+    noteEl.textContent = '';
+    errEl.textContent = msgs[err.code] || 'Could not sign in. Check the email and password.';
+    if (err.code === 'auth/timeout') auth.signOut().catch(() => {});
+  } finally {
+    button.disabled = false;
   }
 });
 
@@ -280,6 +318,7 @@ document.getElementById('btn-customer-forgot').onclick = () => sendPasswordReset
 // ---------------- Boot ----------------
 Auth.init(async (user, err) => {
   if (user && Auth.profile?.role === 'customer') {
+    document.getElementById('customer-login-note').textContent = 'Loading your customer account...';
     document.getElementById('login-screen').style.display = 'none';
     document.getElementById('app').classList.remove('ready');
     document.getElementById('customer-app').classList.add('ready');
@@ -288,6 +327,7 @@ Auth.init(async (user, err) => {
     document.getElementById('customer-app').classList.remove('ready');
     document.getElementById('login-screen').style.display = 'none';
     document.getElementById('app').classList.add('ready');
+    document.getElementById('login-note').textContent = 'Loading your account...';
     document.getElementById('who-name').textContent = Auth.profile.name || Auth.currentUser.email;
     document.getElementById('who-role').textContent = ROLE_LABEL[Auth.profile.role] || Auth.profile.role;
     App.wireOnce();
@@ -298,6 +338,8 @@ Auth.init(async (user, err) => {
   } else {
     App.healthy.clear(); // next sign-in must refresh, not show the last user's data
     App.stopIdleTimer();
+    document.getElementById('login-note').textContent = '';
+    document.getElementById('customer-login-note').textContent = '';
     document.getElementById('login-note').textContent = App.idleExpired
       ? 'You were signed out after ' + App.IDLE_MINUTES + ' minutes of inactivity.' : '';
     App.idleExpired = false;
@@ -305,6 +347,7 @@ Auth.init(async (user, err) => {
     document.getElementById('customer-app').classList.remove('ready');
     document.getElementById('login-screen').style.display = 'grid';
     document.getElementById('app').classList.remove('ready');
+    document.getElementById('customer-login-note').textContent = '';
     if (err) {
       const deactivated = err.code === 'staff/deactivated';
       const customer = Auth.loginMode === 'customer' || err.code === 'customer/email-not-verified';
@@ -314,7 +357,9 @@ Auth.init(async (user, err) => {
         ? 'This account has been deactivated. Please contact a Super Admin.'
         : err.code === 'customer/email-not-verified'
           ? 'Please verify your email using the link we sent, then sign in again.'
-          : 'Could not load your account (' + (err.code || err.message) + '). Please try again or contact De Rhymes staff.';
+          : err.code === 'auth/timeout'
+            ? 'Your account check timed out. Check your internet connection and try again.'
+            : 'Could not load your account (' + (err.code || err.message) + '). Please try again or contact De Rhymes staff.';
       auth.signOut();
     }
   }
